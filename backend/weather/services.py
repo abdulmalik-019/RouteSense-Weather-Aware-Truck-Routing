@@ -3,7 +3,7 @@ import requests
 import time
 from django.core.cache import cache
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
-WEATHER_CACHE_TIMEOUT = 600  # 10 minutes
+WEATHER_CACHE_TIMEOUT = 1800  # 30 minutes
 
 
 def format_weather_data(data, latitude, longitude):
@@ -57,13 +57,22 @@ def get_weather_batch(locations):
     results_by_location = {}
     missing_locations = []
 
-    # Check cache
+    
+        # Check fresh cache first, then backup cache
     for latitude, longitude in locations:
         cache_key = f"weather_{latitude}_{longitude}"
+        backup_key = f"weather_backup_{latitude}_{longitude}"
+
         cached_weather = cache.get(cache_key)
 
         if cached_weather is not None:
             results_by_location[cache_key] = cached_weather
+            continue
+
+        backup_weather = cache.get(backup_key)
+
+        if backup_weather is not None:
+            results_by_location[cache_key] = backup_weather
         else:
             missing_locations.append((latitude, longitude))
 
@@ -128,8 +137,25 @@ def get_weather_batch(locations):
             print(f"Batch weather API failed: {error}")
 
             if response is not None and response.status_code == 429:
-                print("Weather API rate limit reached. Not retrying.")
-                raise
+                print("Weather API rate limit reached. Using backup cache.")
+
+                for latitude, longitude in missing_locations:
+                    cache_key = f"weather_{latitude}_{longitude}"
+                    backup_key = f"weather_backup_{latitude}_{longitude}"
+
+                    backup_weather = cache.get(backup_key)
+
+                    if backup_weather is None:
+                        raise requests.HTTPError(
+                            "Rate limit reached and backup weather data is unavailable."
+                        )
+
+                    results_by_location[cache_key] = backup_weather
+
+                return [
+                    results_by_location[f"weather_{lat}_{lon}"]
+                    for lat, lon in locations
+                ]
 
             if attempt == 1:
                 raise
@@ -156,12 +182,18 @@ def get_weather_batch(locations):
         )
 
         cache_key = f"weather_{latitude}_{longitude}"
+        backup_key = f"weather_backup_{latitude}_{longitude}"
 
         cache.set(
             cache_key,
             formatted_weather,
             WEATHER_CACHE_TIMEOUT
         )
+        cache.set(
+        backup_key,
+        formatted_weather,
+        86400  # 24 hours
+)
 
         results_by_location[cache_key] = formatted_weather
 

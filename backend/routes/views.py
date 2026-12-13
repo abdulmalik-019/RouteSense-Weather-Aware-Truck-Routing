@@ -101,6 +101,9 @@ def generate_route_api(request):
         )
 
     try:
+        print("ROUTE GENERATION STARTED")
+         
+        print("CALLING GENERATE ROUTES")
         result = generate_routes(
             origin,
             destination,
@@ -125,9 +128,14 @@ def generate_route_api(request):
         )
 
     except requests.RequestException as error:
-        print("External API Error:", repr(error))
+     print("External API Error:", repr(error))
+    print("Error Type:", type(error).__name__)
 
-        return Response(
+    if getattr(error, "response", None) is not None:
+        print("Status Code:", error.response.status_code)
+        print("Response Body:", error.response.text)
+
+    return Response(
             {
                 "success": False,
                 "message": "External API service is unavailable."

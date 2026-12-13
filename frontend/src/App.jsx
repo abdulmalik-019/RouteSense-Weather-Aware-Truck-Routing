@@ -131,8 +131,14 @@ function App() {
           }),
         }
       );
+      const responseText = await response.text();
 
-      const data = await response.json();
+      console.log("Response status:", response.status);
+      console.log("Response body:", responseText);
+
+      const data = JSON.parse(responseText);
+
+      
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Unable to generate route.");
