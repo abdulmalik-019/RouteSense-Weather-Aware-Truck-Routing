@@ -1,9 +1,9 @@
 
 import requests
 import time
-
-
+from django.core.cache import cache
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
+WEATHER_CACHE_TIMEOUT = 600  # 10 minutes
 
 
 def format_weather_data(data, latitude, longitude):
@@ -44,32 +44,46 @@ def format_weather_data(data, latitude, longitude):
     }
 
 
+
 def get_weather_batch(locations):
     """
-    Fetch weather for multiple locations in one API request.
-
-    locations format:
-    [
-        (latitude, longitude),
-        (latitude, longitude)
-    ]
+    Fetch weather for multiple locations.
+    Uses cache to reduce repeated API requests.
     """
 
     if not locations:
         return []
 
+    results_by_location = {}
+    missing_locations = []
+
+    # Check cache
+    for latitude, longitude in locations:
+        cache_key = f"weather_{latitude}_{longitude}"
+        cached_weather = cache.get(cache_key)
+
+        if cached_weather is not None:
+            results_by_location[cache_key] = cached_weather
+        else:
+            missing_locations.append((latitude, longitude))
+
+    if not missing_locations:
+        return [
+            results_by_location[f"weather_{lat}_{lon}"]
+            for lat, lon in locations
+        ]
+
     latitudes = ",".join(
-        str(latitude) for latitude, longitude in locations
+        str(latitude) for latitude, longitude in missing_locations
     )
 
     longitudes = ",".join(
-        str(longitude) for latitude, longitude in locations
+        str(longitude) for latitude, longitude in missing_locations
     )
 
     params = {
         "latitude": latitudes,
         "longitude": longitudes,
-
         "current": [
             "temperature_2m",
             "relative_humidity_2m",
@@ -79,7 +93,6 @@ def get_weather_batch(locations):
             "wind_speed_10m",
             "weather_code"
         ],
-
         "hourly": [
             "temperature_2m",
             "relative_humidity_2m",
@@ -89,7 +102,6 @@ def get_weather_batch(locations):
             "wind_speed_10m",
             "weather_code"
         ],
-
         "forecast_days": 2,
         "timezone": "auto"
     }
@@ -100,7 +112,7 @@ def get_weather_batch(locations):
         try:
             print(
                 f"Batch weather API attempt: {attempt + 1}/2 "
-                f"for {len(locations)} locations"
+                f"for {len(missing_locations)} locations"
             )
 
             response = requests.get(
@@ -115,35 +127,49 @@ def get_weather_batch(locations):
         except requests.RequestException as error:
             print(f"Batch weather API failed: {error}")
 
+            if response is not None and response.status_code == 429:
+                print("Weather API rate limit reached. Not retrying.")
+                raise
+
             if attempt == 1:
                 raise
 
-            time.sleep(2)
+            time.sleep(5)
 
     data = response.json()
 
-    # Multiple locations return a list of weather responses.
-    # A single location may return one dictionary.
     if isinstance(data, dict):
         data = [data]
 
-    if len(data) != len(locations):
+    if len(data) != len(missing_locations):
         raise ValueError(
             "Weather API returned an unexpected number of locations."
         )
 
-    results = []
-
-    for weather_data, (latitude, longitude) in zip(data, locations):
-        results.append(
-            format_weather_data(
-                weather_data,
-                latitude,
-                longitude
-            )
+    for weather_data, (latitude, longitude) in zip(
+        data, missing_locations
+    ):
+        formatted_weather = format_weather_data(
+            weather_data,
+            latitude,
+            longitude
         )
 
-    return results
+        cache_key = f"weather_{latitude}_{longitude}"
+
+        cache.set(
+            cache_key,
+            formatted_weather,
+            WEATHER_CACHE_TIMEOUT
+        )
+
+        results_by_location[cache_key] = formatted_weather
+
+    return [
+        results_by_location[f"weather_{lat}_{lon}"]
+        for lat, lon in locations
+    ]
+
 
 
 def get_weather(latitude, longitude):
