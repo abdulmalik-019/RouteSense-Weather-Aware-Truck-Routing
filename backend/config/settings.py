@@ -146,6 +146,7 @@ CORS_ALLOWED_ORIGINS = [
     "https://routesense-weather-aware-truck-routing-1.onrender.com",
 ]
 REDIS_URL = os.environ.get("REDIS_URL")
+print("REDIS CONFIGURED:", bool(REDIS_URL))
 
 if REDIS_URL:
     CACHES = {
