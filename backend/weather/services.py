@@ -50,6 +50,11 @@ def get_weather_batch(locations):
     Fetch weather for multiple locations.
     Uses cache to reduce repeated API requests.
     """
+    try:
+        cache.set("redis_connection_test", "connected", 60)
+        print("REDIS CACHE TEST:", cache.get("redis_connection_test"))
+    except Exception as error:
+        print("REDIS CACHE ERROR:", repr(error))
 
     if not locations:
         return []
