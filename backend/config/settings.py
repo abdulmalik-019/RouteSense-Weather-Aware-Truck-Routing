@@ -145,3 +145,9 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "https://routesense-weather-aware-truck-routing-1.onrender.com",
 ]
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "routesense-weather-cache",
+    }
+}
